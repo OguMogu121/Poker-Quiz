@@ -27,7 +27,7 @@
 
     <p id="start-error" class="error"></p>
 
-    <button id="btn-create" class="btn btn--primary btn--wide">Raum erstellen</button>
+    <button id="btn-create" class="btn btn--primary btn--wide">Raum als Gamemaster erstellen</button>
 
     <p class="or">oder Raum betreten</p>
 
@@ -40,62 +40,50 @@
 
 <!-- ===================== Spielbildschirm ===================== -->
 <section id="screen-game" class="screen">
-  <header class="topbar">
-    <div class="topbar__left">
-      <button id="room-code" class="chip chip--code" title="Code kopieren">----</button>
-      <span id="my-role" class="chip chip--muted">Spieler</span>
+
+  <!-- Kopfzeile: Runde, Pot, Blinds, eigenes Geld -->
+  <header class="hud">
+    <div class="hud__box">
+      <span class="hud__label">Runde</span>
+      <strong id="hud-round">1</strong>
     </div>
-    <div class="topbar__center">
+    <div class="hud__box">
+      <span class="hud__label">Pot</span>
+      <strong id="hud-pot">0</strong>
+    </div>
+    <div class="hud__box">
+      <span class="hud__label">Hoechster Einsatz</span>
+      <strong id="hud-bet">0</strong>
+    </div>
+    <div class="hud__box hud__box--right">
+      <span class="hud__label">Blinds</span>
+      <strong id="hud-blinds">25 / 50</strong>
+    </div>
+    <div class="hud__box hud__box--right">
+      <span class="hud__label">Dein Geld</span>
+      <strong id="hud-money" class="hud__money">0</strong>
+    </div>
+    <div class="hud__box hud__box--right">
+      <span class="hud__label">Dein Einsatz</span>
+      <strong id="hud-stake" class="hud__stake">0</strong>
+    </div>
+    <div class="hud__box hud__box--phase">
       <span id="phase-label" class="phase">Lobby</span>
       <span id="timer" class="timer"></span>
-      <span id="pot-label" class="pot">Pot 0</span>
     </div>
-    <div class="topbar__right">
-      <div class="wallet">
-        <span class="wallet__label">Dein Geld</span>
-        <strong id="my-money">0</strong>
-      </div>
-      <div class="wallet wallet--stake">
-        <span class="wallet__label">Dein Einsatz</span>
-        <strong id="my-stake">0</strong>
-      </div>
-    </div>
+    <button id="room-code" class="chip chip--code" title="Code kopieren">----</button>
   </header>
 
-  <main class="layout">
-    <!-- ---------------- Mittelspalte ---------------- -->
-    <section class="column column--main">
-      <!-- Tisch -->
-      <div class="card table-card">
-        <div class="table-card__head">
-          <h2>Tisch</h2>
-          <span id="table-hint" class="hint hint--inline"></span>
-        </div>
-        <ul id="seat-list" class="seats"></ul>
-      </div>
+  <main class="stage">
+    <!-- Links: Spieler -->
+    <div id="seats-left" class="seat-column"></div>
 
-      <!-- Zug-Leiste -->
-      <div id="action-panel" class="card action-panel hidden">
-        <div class="action-panel__head">
-          <strong id="action-title">Du bist am Zug</strong>
-          <span id="action-sub" class="hint hint--inline"></span>
-        </div>
-        <div class="action-panel__row">
-          <button id="act-fold" class="btn btn--sm btn--danger">Aussteigen</button>
-          <button id="act-check" class="btn btn--sm">Checken</button>
-          <button id="act-call" class="btn btn--sm">Mitgehen</button>
-        </div>
-        <div class="action-panel__row">
-          <input id="raise-input" type="number" min="0" step="25" placeholder="Erhoehen auf ..." />
-          <button id="act-raise" class="btn btn--sm btn--primary">Erhoehen</button>
-          <span class="hint hint--inline">Mindest-Erhoehung: <b id="min-raise">0</b></span>
-        </div>
-      </div>
-
-      <!-- Frage + Schaetzung -->
-      <div class="card question-card">
-        <div class="question-card__head">
+    <!-- Mitte: Frage und Aktionen -->
+    <section class="center">
+      <div class="qbox">
+        <div class="qbox__head">
           <span id="q-category" class="tag">Lobby</span>
+          <span id="q-meta" class="tag tag--muted"></span>
         </div>
         <p id="q-text" class="question">Warte auf den Gamemaster ...</p>
 
@@ -105,31 +93,44 @@
           <span id="guess-unit" class="hint hint--inline"></span>
         </div>
 
-        <div id="reveal-panel" class="reveal hidden">
-          <div class="reveal__target">
-            <span>Richtige Antwort</span>
-            <strong id="reveal-target">-</strong>
-            <em id="reveal-unit"></em>
-          </div>
+        <div id="reveal-panel" class="reveal__target hidden">
+          <span>Richtige Antwort</span>
+          <strong id="reveal-target">-</strong>
+          <em id="reveal-unit"></em>
         </div>
 
         <p id="q-hint" class="hint">Sobald der Gamemaster eine Runde startet, geht es los.</p>
       </div>
 
-      <!-- Gamemaster-Steuerung -->
-      <div id="gm-panel" class="card gm-panel hidden">
-        <div class="gm-panel__head">
-          <h2>Gamemaster</h2>
-          <span class="hint hint--inline">Die richtige Zahl sieht nur du.</span>
+      <!-- Zug-Leiste -->
+      <div id="action-panel" class="action-panel hidden">
+        <div class="action-panel__head">
+          <strong>Du bist am Zug</strong>
+          <span id="action-sub" class="hint hint--inline"></span>
         </div>
+        <div class="action-panel__row">
+          <button id="act-fold" class="btn btn--sm btn--danger">Aussteigen</button>
+          <button id="act-check" class="btn btn--sm">Checken</button>
+          <button id="act-call" class="btn btn--sm">Mitgehen</button>
+          <input id="raise-input" type="number" min="0" step="25" placeholder="Erhoehen auf ..." />
+          <button id="act-raise" class="btn btn--sm btn--primary">Erhoehen</button>
+          <span class="hint hint--inline">Min. <b id="min-raise">0</b></span>
+        </div>
+      </div>
+
+      <!-- Spieler-Liste fuer schmale Bildschirme -->
+      <div id="seat-list" class="seat-strip"></div>
+
+      <!-- Gamemaster-Steuerung -->
+      <div id="gm-panel" class="gm-panel hidden">
         <div class="gm-panel__row">
-          <label class="field field--inline">
-            <span>Kategorie</span>
-            <input id="gm-category" type="text" maxlength="40" value="Schaetzfrage" />
-          </label>
           <label class="field field--inline field--grow">
             <span>Frage</span>
             <input id="gm-text" type="text" maxlength="300" placeholder="z. B. Wie hoch ist der Burj Khalifa?" />
+          </label>
+          <label class="field field--inline">
+            <span>Kategorie</span>
+            <input id="gm-category" type="text" maxlength="40" value="Schaetzfrage" />
           </label>
         </div>
         <div class="gm-panel__row">
@@ -146,7 +147,7 @@
             <input id="gm-step" type="number" min="1" step="1" value="1" />
           </label>
           <label class="field field--inline">
-            <span>Zeit (0 = unbegrenzt)</span>
+            <span>Zeit (0 = keine)</span>
             <input id="gm-seconds" type="number" min="0" max="600" step="5" value="0" />
           </label>
           <label class="field field--inline">
@@ -165,51 +166,65 @@
       </div>
 
       <!-- Gamemaster: Schaetzungen -->
-      <div id="gm-answers-view" class="card hidden">
-        <h2>Schaetzungen der Spieler</h2>
+      <div id="gm-answers-view" class="gm-answers hidden">
         <p id="gm-answer-head" class="hint"></p>
         <div id="gm-answer-list" class="answer-list"></div>
       </div>
-
-      <!-- Ergebnis -->
-      <div id="result-card" class="card hidden">
-        <h2 id="result-title">Ergebnis</h2>
-        <div class="table-wrap">
-          <table class="table">
-            <thead>
-              <tr><th>#</th><th>Spieler</th><th>Zahl</th><th>Daneben</th><th>Einsatz</th><th>Gewinn</th><th>Geld</th></tr>
-            </thead>
-            <tbody id="result-body"></tbody>
-          </table>
-        </div>
-      </div>
     </section>
 
-    <!-- ---------------- Seitenspalte ---------------- -->
-    <aside class="column column--side">
-      <div class="card profile-card">
-        <h2>Dein Bild</h2>
-        <div class="profile">
-          <div id="profile-preview" class="profile__preview">
-            <span class="placeholder">Kein Bild</span>
-          </div>
-          <div class="profile__actions">
-            <label class="btn btn--sm file-btn">
-              Bild waehlen
-              <input id="image-input" type="file" accept="image/*" hidden />
-            </label>
-            <button id="image-remove" class="btn btn--sm btn--ghost">Entfernen</button>
-            <p class="hint">PNG, JPG oder WEBP, bis etwa 400 KB.</p>
-          </div>
-        </div>
-      </div>
-
-      <div class="card">
-        <h2>Protokoll</h2>
-        <ul id="log-list" class="log-list"></ul>
-      </div>
-    </aside>
+    <!-- Rechts: Spieler -->
+    <div id="seats-right" class="seat-column"></div>
   </main>
+
+  <!-- Gamemaster-Leiste am unteren Rand -->
+  <footer class="gm-bar">
+    <div id="gm-slot" class="gm-slot hidden">
+      <div class="gm-slot__img" id="gm-image"></div>
+      <div class="gm-slot__info">
+        <span class="hud__label">Gamemaster</span>
+        <strong id="gm-name">-</strong>
+        <span class="hint" id="gm-visions">hat alle Schaetzungen im Blick</span>
+      </div>
+      <label class="btn btn--sm file-btn">
+        Dein Bild
+        <input id="gm-image-input" type="file" accept="image/*" hidden />
+      </label>
+    </div>
+
+    <div id="my-slot" class="me-slot hidden">
+      <div class="me-slot__img" id="my-image"></div>
+      <div class="me-slot__info">
+        <span class="hud__label">Du</span>
+        <strong id="my-name">-</strong>
+        <span class="hint" id="my-role-text">Spieler</span>
+      </div>
+      <label class="btn btn--sm file-btn">
+        Dein Bild
+        <input id="image-input" type="file" accept="image/*" hidden />
+      </label>
+      <button id="image-remove" class="btn btn--sm btn--ghost">Bild weg</button>
+    </div>
+
+    <div class="gm-bar__right">
+      <ul id="log-list" class="log-list"></ul>
+    </div>
+  </footer>
+
+  <!-- Ergebnis -->
+  <div id="result-card" class="result hidden">
+    <div class="result__head">
+      <h2 id="result-title">Ergebnis</h2>
+      <button id="result-close" class="btn btn--sm btn--ghost">Schliessen</button>
+    </div>
+    <div class="table-wrap">
+      <table class="table">
+        <thead>
+          <tr><th>#</th><th>Spieler</th><th>Zahl</th><th>Daneben</th><th>Einsatz</th><th>Gewinn</th><th>Geld</th></tr>
+        </thead>
+        <tbody id="result-body"></tbody>
+      </table>
+    </div>
+  </div>
 
   <div id="toasts" class="toasts"></div>
 </section>
