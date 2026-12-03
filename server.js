@@ -94,6 +94,7 @@ class Room {
     this.log = [];
 
     // Poker-Runde
+    this.startMoney = CONFIG.startMoney;   // vom Gamemaster einstellbar
     this.smallBlind = CONFIG.defaultSmallBlind;
     this.bigBlind = CONFIG.defaultBigBlind;
     this.dealerId = null;          // Button: der Gamemaster, sonst rotierend
@@ -120,6 +121,7 @@ class Room {
       smallBlind: this.smallBlind,
       bigBlind: this.bigBlind,
       gmName: this.nameOf(this.gmId),
+      startMoney: this.startMoney,
       correctBonus: CONFIG.correctBonus,
       ranks: RANKS.map((r) => ({ key: r.key, label: r.label })),
       question: this.question
@@ -217,7 +219,7 @@ class Room {
       id: newId(),
       name,
       socket,
-      money: CONFIG.startMoney,
+      money: this.startMoney,
       image: null,
       answer: null,
       correct: false,
@@ -307,7 +309,7 @@ class Room {
 
   /* ---------------------------- Runde ----------------------------- */
 
-  startRound({ text, category, target, unit, step, answerSeconds, smallBlind }) {
+  startRound({ text, category, target, unit, step, answerSeconds, smallBlind, startMoney }) {
     this.clearTimer();
     this.roundNo += 1;
     this.result = null;
@@ -315,6 +317,13 @@ class Room {
 
     if (smallBlind > 0) this.smallBlind = money(smallBlind);
     this.bigBlind = Math.max(this.smallBlind, Math.round(this.smallBlind * 2));
+
+    // Startgeld nur beim ersten Spiel setzen: in der ersten Runde alle gleich aufstellen.
+    if (this.roundNo === 1 && Number.isFinite(Number(startMoney)) && Number(startMoney) > 0) {
+      this.startMoney = money(startMoney);
+      for (const p of this.seated()) p.money = this.startMoney;
+      this.say(`Startgeld: ${this.startMoney} pro Spieler.`);
+    }
 
     this.question = {
       text: clean(text, 300),
@@ -342,11 +351,26 @@ class Room {
       this.phase = 'lobby';
       throw new Error('Es ist noch kein Spieler am Tisch.');
     }
-    this.phase = 'bet';
-    this.payBlinds();
+    // Erst antworten, danach wird geboten.
+    this.phase = 'answer';
     this.say(`Runde ${this.roundNo}: ${this.question.text}`);
+    this.watchAnswers();
     this.broadcast();
-    this.armBlindTimer();
+  }
+
+  /** Zeitlimit fuer die Schaetzphase, falls der Gamemaster eines gesetzt hat. */
+  watchAnswers() {
+    this.clearTimer();
+    if (this.answerSeconds > 0) {
+      this.deadline = Date.now() + this.answerSeconds * 1000;
+      this.timer = setTimeout(() => {
+        this.say('Zeit abgelaufen - wer nicht geschaetzt hat, zaehlt 0.');
+        this.startBetting();
+      }, this.answerSeconds * 1000);
+    } else {
+      this.deadline = null;
+      this.timer = null;
+    }
   }
 
   /** Setzt Dealer, Small und Big Blind und bestimmt, wer zuerst dran ist. */
@@ -500,9 +524,9 @@ class Room {
     this.turnId = null;
     this.needsAction = new Set();
     for (const p of this.alive()) if (p.lastAction === null) p.lastAction = 'gecheckt';
-    this.say('Bietrunde beendet.');
-    if (singleWinner) this.say(`${singleWinner.name} gewinnt den Pot kampflos.`);
-    this.startAnswer();
+    this.say('Bietrunde beendet - aufdecken.');
+    if (singleWinner) this.say(`${singleWinner.name} hat alle anderen zum Aussteigen gebracht.`);
+    this.startShowdown();
   }
 
   /** Gamemaster beendet die Bietrunde vorzeitig. */
@@ -520,26 +544,6 @@ class Room {
 
   /* --------------------------- Schaetzen -------------------------- */
 
-  startAnswer() {
-    if (this.phase !== 'bet') return;
-    this.clearTimer();
-    this.phase = 'answer';
-    const contenders = this.alive();
-    for (const p of contenders) p.lastAction = null;
-
-    if (this.answerSeconds > 0) {
-      this.deadline = Date.now() + this.answerSeconds * 1000;
-      this.timer = setTimeout(() => this.startShowdown(), this.answerSeconds * 1000);
-    } else {
-      this.deadline = null;
-      this.timer = null;
-    }
-    this.say(this.answerSeconds > 0
-      ? `Schaetzen: ${this.answerSeconds} Sekunden.`
-      : 'Schaetzen: kein Zeitlimit - der Gamemaster beendet die Phase.');
-    this.broadcast();
-  }
-
   submitAnswer(playerId, value) {
     if (this.phase !== 'answer') throw new Error('Schaetzungen sind gerade geschlossen.');
     const p = this.players.get(playerId);
@@ -552,15 +556,30 @@ class Room {
     this.say(`${p.name} hat geschaetzt.`);
 
     if (this.alive().every((x) => x.answer !== null)) {
-      this.say('Alle Schaetzungen liegen vor.');
-      this.startShowdown();
+      this.say('Alle haben geschaetzt - jetzt wird geboten.');
+      this.startBetting();
     } else {
       this.broadcast();
     }
   }
 
-  startShowdown() {
+  /* --------------------------- Bietrunde -------------------------- */
+
+  /** Nach dem Schaetzen: Blinds zahlen und die Bietrunde eroeffnen. */
+  startBetting() {
     if (this.phase !== 'answer') return;
+    this.clearTimer();
+    this.phase = 'bet';
+    this.payBlinds();
+    this.say(
+      `Bietrunde: ${this.nameOf(this.sbId) || '-'} Small Blind, ${this.nameOf(this.bbId) || '-'} Big Blind.`,
+    );
+    this.broadcast();
+    this.armBlindTimer();
+  }
+
+  startShowdown() {
+    if (this.phase !== 'bet') return;
     this.clearTimer();
     this.phase = 'showdown';
     // Offene Schaetzungen zaehlen als 0 - wer nicht antwortet, verliert.
@@ -780,6 +799,7 @@ io.on('connection', (socket) => {
         step: Number(payload?.step) || 1,
         answerSeconds: Number(payload?.seconds) || 0,
         smallBlind: Number(payload?.smallBlind) || 0,
+        startMoney: Number(payload?.startMoney) || 0,
       });
     });
   });
@@ -805,10 +825,12 @@ io.on('connection', (socket) => {
     });
   });
 
+  /** Gamemaster beendet die Schaetzphase vorzeitig - dann beginnt die Bietrunde. */
   socket.on('endQuestions', () => {
     need(() => {
       if (!room || !me || me.id !== room.gmId) throw new Error('Nur der Gamemaster.');
-      room.startShowdown();
+      if (room.phase !== 'answer') throw new Error('Es wird gerade nicht geschaetzt.');
+      room.startBetting();
     });
   });
 
