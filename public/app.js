@@ -183,9 +183,7 @@
     if (p.folded) tags.push('<span class="tag-mini tag-mini--fold">raus</span>');
     else if (state.phase === 'answer' && p.hasAnswer) tags.push('<span class="tag-mini tag-mini--done">geschaetzt</span>');
     if (p.money === 0 && !p.folded) tags.push('<span class="tag-mini tag-mini--allin">all-in</span>');
-    if (index === 0 && state.phase !== 'lobby') {
-      tags.unshift('<span class="tag-mini">Startet die Runde</span>');
-    }
+    if (state.phase === 'answer' && !p.hasAnswer) tags.push('<span class="tag-mini">wartet</span>');
 
     const frame = p.image
       ? `<img src="${p.image}" alt="" />`
@@ -276,12 +274,13 @@
     }
 
     $('q-hint').textContent = ({
-      bet: 'Die Frage steht. Erst wird geboten, danach schaetzen alle.',
       answer: iAmPlaying
-        ? (mine.folded ? 'Du bist ausgestiegen - schau den anderen zu.'
-          : (mine.hasAnswer ? 'Abgegeben. Nur der Gamemaster sieht die Schaetzungen.'
-            : 'Tippe deine Zahl ein - wer naeher dran ist, nimmt am Ende den Pot.'))
+        ? (mine.hasAnswer ? 'Schaetzung abgegeben. Sobald alle fertig sind, beginnt die Bietrunde.'
+          : 'Tippe deine Zahl ein - wer naeher dran ist, nimmt am Ende den Pot.')
         : 'Du leitest die Runde - die Schaetzungen der Spieler siehst nur du.',
+      bet: iAmPlaying
+        ? 'Jetzt wird geboten: Small Blind und Big Blind sind gesetzt.'
+        : 'Jetzt wird geboten - du siehst zu.',
       showdown: 'Aufdecken: wer am naechsten dran war, gewinnt den Pot.',
       result: 'Runde beendet - der Gamemaster startet die naechste.',
     })[state.phase] || '';
@@ -334,6 +333,7 @@
       step: Number($('gm-step').value) || 1,
       seconds: Number($('gm-seconds').value) || 0,
       smallBlind: Number($('gm-smallblind').value) || 0,
+      startMoney: Number($('gm-startmoney').value) || 0,
     });
   });
 
@@ -354,7 +354,8 @@
     $('gm-end-questions').disabled = state.phase !== 'answer';
     $('gm-next').disabled = state.phase !== 'result';
     $('gm-blinds').textContent =
-      `Small Blind ${fmt(state.smallBlind)} · Big Blind ${fmt(state.bigBlind)} · ` +
+      `Startgeld ${fmt(state.startMoney)} · Small Blind ${fmt(state.smallBlind)} · ` +
+      `Big Blind ${fmt(state.bigBlind)} · ` +
       `${state.players.filter((p) => p.id !== state.gmId).length} Spieler am Tisch · ` +
       'der Gamemaster spielt nicht mit';
   }
