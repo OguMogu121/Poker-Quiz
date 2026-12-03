@@ -160,6 +160,8 @@ class Room {
         totalCommitted: p.totalCommitted,
         hasAnswer: p.answer !== null,
         folded: p.folded,
+        inRound: p.inRound,
+        sittingOut: !p.inRound && p.id !== this.gmId,
         inHand: !p.folded && p.answer !== null,
         lastAction: p.lastAction,
         handRank: visible ? p.handRank : null,
@@ -230,6 +232,7 @@ class Room {
       committed: 0,          // in der laufenden Bietrunde
       totalCommitted: 0,     // in der ganzen Runde
       folded: false,
+      inRound: false,        // spielt in der laufenden Runde mit
       lastAction: null,
       connected: true,
     };
@@ -279,9 +282,17 @@ class Room {
 
   /* ------------------------- Spielerauswahl ----------------------- */
 
-  /** Alle, die am Tisch sitzen und spielen - ohne den Gamemaster. */
+  /** Alle, die am Tisch sitzen - ohne den Gamemaster (auch ohne Geld). */
   seated() {
     return [...this.players.values()].filter((p) => p.id !== this.gmId);
+  }
+
+  /**
+   * Wer in dieser Runde mitspielt: am Tisch und mit Geld.
+   * Wer kein Geld mehr hat, sitzt am Rand und schaut zu.
+   */
+  playing() {
+    return this.seated().filter((p) => p.money > 0 || p.inRound);
   }
 
   /** Gamemaster, falls er noch im Raum ist. */
@@ -290,11 +301,11 @@ class Room {
   }
 
   inHand() {
-    return this.seated().filter((p) => !p.folded && p.answer !== null);
+    return this.playing().filter((p) => !p.folded && p.answer !== null);
   }
 
   alive() {
-    return this.seated().filter((p) => !p.folded);
+    return this.playing().filter((p) => !p.folded);
   }
 
   clearTimer() {
@@ -307,9 +318,34 @@ class Room {
     return this.seated().reduce((sum, p) => sum + p.totalCommitted, 0);
   }
 
+  /* --------------------------- Geldverwaltung --------------------- */
+
+  /** Einmal vor dem Spiel: Startgeld fuer alle festlegen. */
+  setStartMoney(amount) {
+    const value = money(amount);
+    if (value <= 0) throw new Error('Das Startgeld muss groesser als 0 sein.');
+    this.startMoney = value;
+    for (const p of this.seated()) p.money = value;
+    this.say(`Startgeld auf ${value} gesetzt.`);
+    this.broadcast();
+  }
+
+  /** Einzelnes Konto anpassen, falls etwas schiefgelaufen ist. */
+  setPlayerMoney(playerId, amount) {
+    const p = this.players.get(playerId);
+    if (!p) throw new Error('Spieler nicht gefunden.');
+    const value = Math.max(0, money(amount));
+    const wasOut = p.money === 0 && value > 0;
+    p.money = value;
+    this.say(wasOut
+      ? `${p.name} hat ${value} Geld bekommen und spielt wieder mit.`
+      : `${p.name} hat jetzt ${value} Geld.`);
+    this.broadcast();
+  }
+
   /* ---------------------------- Runde ----------------------------- */
 
-  startRound({ text, category, target, unit, step, answerSeconds, smallBlind, startMoney }) {
+  startRound({ text, category, target, unit, step, answerSeconds, smallBlind }) {
     this.clearTimer();
     this.roundNo += 1;
     this.result = null;
@@ -317,13 +353,6 @@ class Room {
 
     if (smallBlind > 0) this.smallBlind = money(smallBlind);
     this.bigBlind = Math.max(this.smallBlind, Math.round(this.smallBlind * 2));
-
-    // Startgeld nur beim ersten Spiel setzen: in der ersten Runde alle gleich aufstellen.
-    if (this.roundNo === 1 && Number.isFinite(Number(startMoney)) && Number(startMoney) > 0) {
-      this.startMoney = money(startMoney);
-      for (const p of this.seated()) p.money = this.startMoney;
-      this.say(`Startgeld: ${this.startMoney} pro Spieler.`);
-    }
 
     this.question = {
       text: clean(text, 300),
@@ -334,7 +363,9 @@ class Room {
     };
     this.answerSeconds = Math.max(0, Math.floor(answerSeconds) || 0);
 
+    const participants = this.playing();
     for (const p of this.seated()) {
+      p.inRound = participants.includes(p);
       p.answer = null;
       p.correct = false;
       p.handRank = null;
@@ -347,9 +378,9 @@ class Room {
       p.lastAction = null;
     }
 
-    if (this.seated().length === 0) {
+    if (this.playing().length === 0) {
       this.phase = 'lobby';
-      throw new Error('Es ist noch kein Spieler am Tisch.');
+      throw new Error('Kein Spieler mit Geld am Tisch - bitte erst Geld verteilen.');
     }
     // Erst antworten, danach wird geboten.
     this.phase = 'answer';
@@ -375,7 +406,7 @@ class Room {
 
   /** Setzt Dealer, Small und Big Blind und bestimmt, wer zuerst dran ist. */
   payBlinds() {
-    const list = this.seated();
+    const list = this.playing();
     this.sbId = null;
     this.bbId = null;
     if (list.length === 0) { this.dealerId = null; return; }
@@ -816,7 +847,6 @@ io.on('connection', (socket) => {
         step: Number(payload?.step) || 1,
         answerSeconds: Number(payload?.seconds) || 0,
         smallBlind: Number(payload?.smallBlind) || 0,
-        startMoney: Number(payload?.startMoney) || 0,
       });
     });
   });
@@ -832,6 +862,21 @@ io.on('connection', (socket) => {
     need(() => {
       if (!room || !me) throw new Error('Nicht im Raum.');
       room.submitAnswer(me.id, value);
+    });
+  });
+
+  socket.on('setStartMoney', ({ amount }) => {
+    need(() => {
+      if (!room || !me || me.id !== room.gmId) throw new Error('Nur der Gamemaster.');
+      if (room.roundNo > 0) throw new Error('Das Startgeld laesst sich nur vor der ersten Runde setzen.');
+      room.setStartMoney(amount);
+    });
+  });
+
+  socket.on('setPlayerMoney', ({ id, amount }) => {
+    need(() => {
+      if (!room || !me || me.id !== room.gmId) throw new Error('Nur der Gamemaster.');
+      room.setPlayerMoney(id, amount);
     });
   });
 
