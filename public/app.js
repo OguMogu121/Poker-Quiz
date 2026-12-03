@@ -169,12 +169,14 @@
     if (p.id === me.id) classes.push('seat--me');
     if (b.turnId === p.id) classes.push('seat--turn');
     if (p.folded) classes.push('seat--folded');
+    if (p.sittingOut) classes.push('seat--out');
     if (state.result && state.result.winnerName === p.name) classes.push('seat--winner');
     el.className = classes.join(' ');
 
     const tags = [];
-    if (p.role === 'small') tags.push('<span class="tag-mini tag-mini--blind">Small Blind</span>');
-    if (p.role === 'big') tags.push('<span class="tag-mini tag-mini--blind">Big Blind</span>');
+    if (p.sittingOut) tags.push('<span class="tag-mini tag-mini--out">kein Geld - setzt aus</span>');
+    if (!p.sittingOut && p.role === 'small') tags.push('<span class="tag-mini tag-mini--blind">Small Blind</span>');
+    if (!p.sittingOut && p.role === 'big') tags.push('<span class="tag-mini tag-mini--blind">Big Blind</span>');
     if (b.turnId === p.id) tags.push('<span class="tag-mini tag-mini--turn">am Zug</span>');
     if (p.folded) tags.push('<span class="tag-mini tag-mini--fold">raus</span>');
     else if (state.phase === 'answer' && p.hasAnswer) tags.push('<span class="tag-mini tag-mini--done">geschaetzt</span>');
@@ -287,7 +289,9 @@
     }
 
     $('q-hint').textContent = ({
-      answer: iAmPlaying
+      answer: iAmPlaying && mine.sittingOut
+        ? 'Du hast kein Geld mehr - du setzt diese Runde aus. Der Gamemaster kann dir neues Geld geben.'
+        : iAmPlaying
         ? (mine.hasAnswer ? 'Schaetzung abgegeben. Sobald alle fertig sind, beginnt die Bietrunde.'
           : 'Tippe deine Zahl ein - wer naeher dran ist, nimmt am Ende den Pot.')
         : (isGm ? 'Die Schaetzungen der Spieler siehst nur du - sie stehen unter ihren Bildern.'
@@ -345,8 +349,53 @@
       step: Number($('gm-step').value) || 1,
       seconds: Number($('gm-seconds').value) || 0,
       smallBlind: Number($('gm-smallblind').value) || 0,
-      startMoney: Number($('gm-startmoney').value) || 0,
     });
+  });
+
+  /** Liste aller Spieler mit einem Feld zum Korrigieren des Geldes. */
+  function renderMoneyList() {
+    const box = $('gm-money-list');
+    const players = state.players.filter((p) => p.id !== state.gmId);
+    box.innerHTML = '';
+
+    if (players.length === 0) {
+      box.innerHTML = '<p class="hint">Noch keine Spieler am Tisch.</p>';
+      return;
+    }
+
+    players.forEach((p) => {
+      const row = document.createElement('div');
+      row.className = 'money-row';
+
+      const name = document.createElement('span');
+      name.className = 'money-row__name';
+      name.textContent = p.name;
+
+      const input = document.createElement('input');
+      input.type = 'number';
+      input.min = '0';
+      input.step = '50';
+      input.value = p.money;
+      input.dataset.for = p.id;
+
+      const save = document.createElement('button');
+      save.className = 'btn btn--sm';
+      save.textContent = 'Setzen';
+      save.addEventListener('click', () => {
+        const amount = Number(input.value);
+        if (!Number.isFinite(amount) || amount < 0) return toast('Bitte einen Betrag ab 0 eintragen.');
+        socket.emit('setPlayerMoney', { id: p.id, amount });
+      });
+
+      row.append(name, input, save);
+      box.appendChild(row);
+    });
+  }
+
+  $('gm-setmoney').addEventListener('click', () => {
+    const amount = Number($('gm-startmoney').value);
+    if (!Number.isFinite(amount) || amount <= 0) return toast('Bitte ein Startgeld groesser als 0 eintragen.');
+    socket.emit('setStartMoney', { amount });
   });
 
   $('gm-close-bet').addEventListener('click', () => socket.emit('closeBetting'));
@@ -368,6 +417,11 @@
       `Big Blind ${fmt(state.bigBlind)} · ` +
       `${state.players.filter((p) => p.id !== state.gmId).length} Spieler am Tisch · ` +
       'der Gamemaster spielt nicht mit';
+
+    // Startgeld nur vor der ersten Runde einstellbar
+    $('gm-setmoney').disabled = state.roundNo > 0;
+    $('gm-startmoney').disabled = state.roundNo > 0;
+    renderMoneyList();
 
     // Antwort-Übersicht nur fuer den Gamemaster
     if (gmAnswers && state.phase !== 'lobby') {
@@ -434,13 +488,17 @@
 
   function renderIdentity(isGm, mine) {
     const gm = state.players.find((p) => p.id === state.gmId);
-    $('gm-slot').classList.toggle('hidden', !isGm);
-    $('my-slot').classList.toggle('hidden', isGm);
 
+    // Gamemaster-Karte steht fuer alle sichtbar unten in der Mitte.
     if (gm) {
       $('gm-name').textContent = gm.name;
       paint($('gm-image'), gm);
     }
+    // Hochladen darf nur der Gamemaster selbst.
+    $('gm-upload').classList.toggle('hidden', !isGm);
+
+    // Eigene Karte links - fuer den Gamemaster entfaellt sie.
+    $('my-slot').classList.toggle('hidden', isGm);
     if (mine) {
       $('my-name').textContent = mine.name;
       paint($('my-image'), mine);
