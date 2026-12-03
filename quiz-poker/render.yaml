@@ -1,0 +1,14 @@
+# Render Blueprint: verbindet das Repo und legt den Web-Service automatisch an.
+# Auf render.com: New -> Blueprint -> Repository waehlen.
+services:
+  - type: web
+    name: quiz-poker
+    runtime: node
+    plan: free          # fuer dauerhaften Betrieb auf "starter" setzen
+    buildCommand: npm install
+    startCommand: npm start
+    healthCheckPath: /
+    autoDeploy: true
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
