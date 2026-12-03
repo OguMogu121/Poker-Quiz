@@ -1,6 +1,0 @@
-git init
-git add .
-git commit -m "Quiz Poker"
-git branch -M main
-git remote add origin [github.com](https://github.com/DEIN-NAME/quiz-poker.git)
-git push -u origin main
