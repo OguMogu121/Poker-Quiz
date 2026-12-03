@@ -56,7 +56,7 @@ const RANKS = [
   { key: 'straightflush', label: 'Straight Flush', win: true },
 ];
 
-const ACTIONS = { FOLD: 'fold', CHECK: 'check', CALL: 'call', RAISE: 'raise' };
+const ACTIONS = { FOLD: 'fold', CHECK: 'check', CALL: 'call', RAISE: 'raise', ALLIN: 'allin' };
 
 /* ------------------------------------------------------------------ */
 /* Hilfsfunktionen                                                     */
@@ -467,6 +467,23 @@ class Room {
         if (toCall <= 0) throw new Error('Es gibt nichts mitzugehen.');
         const paid = this.commit(p, toCall);
         p.lastAction = paid < toCall ? `All-in ${paid}` : `mitgegangen ${paid}`;
+        break;
+      }
+      case ACTIONS.ALLIN: {
+        if (p.money <= 0) throw new Error('Du hast kein Geld mehr.');
+        const all = p.money;
+        const total = p.committed + all;
+        this.commit(p, all);
+        if (total > this.currentBet) {
+          this.minRaise = Math.max(this.minRaise, total - this.currentBet);
+          this.currentBet = total;
+          for (const other of this.alive()) {
+            if (other.id !== p.id) this.needsAction.add(other.id);
+          }
+          p.lastAction = `All-in ${total}`;
+        } else {
+          p.lastAction = `All-in ${total}`;
+        }
         break;
       }
       case ACTIONS.RAISE: {
