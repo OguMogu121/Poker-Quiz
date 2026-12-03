@@ -1,6 +1,6 @@
 /* Quiz Poker - Client
- * Anmeldung, Tischansicht mit Bildern links und rechts, Poker-Bietrunde,
- * geheim gehaltene Schaetzungen und Profilbild. */
+ * Spielerkarten links und rechts mit Bild, Geld und Einsatz darunter,
+ * Poker-Bietrunde mit All-in, Schätzungen nur für den Gamemaster. */
 
 (() => {
   'use strict';
@@ -17,6 +17,7 @@
   let tick = null;
   let lastAction = null;
   let resultDismissed = false;
+  let gmAnswers = null;
 
   const fmt = (n) => {
     if (n === null || n === undefined || n === '' || Number.isNaN(Number(n))) return '-';
@@ -50,7 +51,7 @@
       'Keine Verbindung zum Server. Warte einen Moment und versuch es nochmal.';
   });
   socket.on('state', (s) => { state = s; render(); });
-  socket.on('gm', (data) => renderGm(data));
+  socket.on('gm', (data) => { gmAnswers = data; if (state) render(); });
   socket.on('toast', (msg) => toast(msg));
   socket.on('kicked', (msg) => { toast(msg); showScreen('start'); });
 
@@ -60,8 +61,8 @@
     if (!button) return;
     const original = button.textContent;
     button.disabled = true;
-    button.textContent = 'Verbinde ...';
-    lastAction = { event, payload, button };
+    button.textContent = isGmAction(event) ? 'Verbinde ...' : 'Verbinde ...';
+    lastAction = { event, payload, button, original };
     let answered = false;
     const fail = setTimeout(() => {
       if (answered) return;
@@ -84,6 +85,7 @@
     });
   }
 
+  function isGmAction(event) { return event === 'create'; }
   function retryLast() {
     const { event, payload, button } = lastAction;
     lastAction = null;
@@ -128,45 +130,39 @@
     $('hud-stake').textContent = fmt(mine ? mine.committed : 0);
     $('room-code').textContent = state.code;
     $('phase-label').textContent = ({
-      lobby: 'Lobby', bet: 'Bietrunde', answer: 'Schaetzen',
+      lobby: 'Lobby', answer: 'Schaetzen', bet: 'Bietrunde',
       showdown: 'Aufdecken', result: 'Ergebnis',
     })[state.phase] || state.phase;
     $('phase-label').className = 'phase phase--' + state.phase;
 
-    renderSeats();
+    renderSeats(isGm);
     renderActionPanel(mine);
-    renderQuestion(mine);
+    renderQuestion(mine, isGm);
     renderGm(isGm);
     renderResult();
     renderIdentity(isGm, mine);
     renderLog();
   }
 
-  /** Zwei Karten-Spalten wie am Pokertisch: links, dann rechts. */
-  function renderSeats() {
+  /** Karten links und rechts, der Gamemaster sitzt nicht am Tisch. */
+  function renderSeats(isGm) {
     const players = state.players.filter((p) => p.id !== state.gmId);
     const half = Math.ceil(players.length / 2);
-    fill($('seats-left'), players.slice(0, half));
-    fill($('seats-right'), players.slice(half));
-    fill(document.querySelector('.seat-strip'), players);
+    const left = players.slice(0, half);
+    const right = players.slice(half);
+
+    fill($('seats-left'), left, 0, isGm);
+    fill($('seats-right'), right, half, isGm);
+    fill(document.querySelector('.seat-strip'), players, 0, isGm);
   }
 
-  function fill(container, players) {
+  function fill(container, players, offset, isGm) {
     if (!container) return;
-    const participants = state.players.filter((p) => p.id !== state.gmId);
-    const total = participants.length;
-    const firstIdx = participants.length ? participants.indexOf(players[0]) : 0;
-    const startIdx = container.id === 'seats-right' && firstIdx > 0
-      ? firstIdx
-      : (container.classList.contains('seat-strip') ? 0 : 0);
-    const baseIndex = container.id === 'seats-right' ? Math.ceil(total / 2)
-      : container.classList.contains('seat-strip') ? 0 : 0;
-
     container.innerHTML = '';
-    players.forEach((p, i) => seatCard(p, baseIndex + i));
+    players.forEach((p, i) => container.appendChild(seatCard(p, offset + i, isGm)));
   }
 
-  function seatCard(p, index) {
+  function seatCard(p, index, isGm) {
     const b = state.betting;
     const el = document.createElement('div');
     const classes = ['seat'];
@@ -182,23 +178,37 @@
     if (b.turnId === p.id) tags.push('<span class="tag-mini tag-mini--turn">am Zug</span>');
     if (p.folded) tags.push('<span class="tag-mini tag-mini--fold">raus</span>');
     else if (state.phase === 'answer' && p.hasAnswer) tags.push('<span class="tag-mini tag-mini--done">geschaetzt</span>');
+    else if (state.phase === 'answer') tags.push('<span class="tag-mini">wartet</span>');
     if (p.money === 0 && !p.folded) tags.push('<span class="tag-mini tag-mini--allin">all-in</span>');
-    if (state.phase === 'answer' && !p.hasAnswer) tags.push('<span class="tag-mini">wartet</span>');
+    if (index === 0 && state.phase !== 'lobby') tags.push('<span class="tag-mini">Startet</span>');
 
     const frame = p.image
       ? `<img src="${p.image}" alt="" />`
       : `<span class="initial">${letterOf(p.name)}</span>`;
 
+    // Nur der Gamemaster sieht die Schaetzung unter dem Bild.
+    let answerLine = '';
+    if (isGm && gmAnswers && state.phase !== 'lobby') {
+      const a = gmAnswers.answers.find((x) => x.id === p.id);
+      if (a && a.answer !== null && !a.folded) {
+        const unit = gmAnswers.unit ? ' ' + gmAnswers.unit : '';
+        answerLine = `<div class="seat__answer">${fmt(a.answer)}${esc(unit)}</div>`;
+      }
+    }
+
+    const stakeText = p.committed > 0 ? fmt(p.committed) : '0';
+    const isAllIn = p.money === 0 && !p.folded && p.committed > 0;
+
     el.innerHTML =
       `<div class="seat__frame">${frame}</div>` +
-      `<div class="seat__pills">
-         <span class="pill pill--money"><em>Geld</em><b>${fmt(p.money)}</b></span>
-         <span class="pill pill--stake"><em>Einsatz</em><b>${fmt(p.committed)}</b></span>
-       </div>` +
-      (p.lastAction ? `<div class="seat__action">${esc(p.lastAction)}</div>` : '') +
       `<div class="seat__bar">
          <span class="seat__name">${esc(p.name)}${p.id === me.id ? ' (du)' : ''}</span>
-         <span class="seat__tags">${tags.join('')}</span>
+       </div>` +
+      `<div class="seat__tags">${tags.join('')}</div>` +
+      answerLine +
+      `<div class="seat__stats">
+         <span class="seat__stat"><em>Geld</em><b class="v-money">${fmt(p.money)}</b></span>
+         <span class="seat__stat"><em>Einsatz</em><b class="v-stake${isAllIn ? ' is-allin' : ''}">${stakeText}</b></span>
        </div>`;
     return el;
   }
@@ -218,6 +228,8 @@
     $('act-check').disabled = toCall > 0;
     $('act-call').disabled = toCall <= 0;
     $('act-call').textContent = toCall > 0 ? `Mitgehen (${fmt(toCall)})` : 'Mitgehen';
+    $('act-allin').disabled = mine.money <= 0;
+    $('act-allin').textContent = `All-in (${fmt(mine.money)})`;
 
     const minimum = b.currentBet + b.minRaise;
     $('min-raise').textContent = fmt(minimum);
@@ -231,13 +243,14 @@
   $('act-fold').addEventListener('click', () => socket.emit('act', { action: 'fold' }));
   $('act-check').addEventListener('click', () => socket.emit('act', { action: 'check' }));
   $('act-call').addEventListener('click', () => socket.emit('act', { action: 'call' }));
+  $('act-allin').addEventListener('click', () => socket.emit('act', { action: 'allin' }));
   $('act-raise').addEventListener('click', () => {
     socket.emit('act', { action: 'raise', amount: Number($('raise-input').value) });
   });
 
   /* ---------------------------- Frage ------------------------------ */
 
-  function renderQuestion(mine) {
+  function renderQuestion(mine, isGm) {
     const q = state.question;
     const guess = $('guess-panel');
     const reveal = $('reveal-panel');
@@ -259,7 +272,7 @@
 
     const iAmPlaying = mine && mine.id !== state.gmId;
     const canGuess = state.phase === 'answer' && iAmPlaying && !mine.folded && !mine.hasAnswer;
-    guess.classList.toggle('hidden', !(state.phase === 'answer' && iAmPlaying && !mine.folded));
+    guess.classList.toggle('hidden', !(state.phase === 'answer' && iAmPlaying));
     $('guess-input').disabled = !canGuess;
     $('guess-send').disabled = !canGuess;
     $('guess-input').step = q.step || 1;
@@ -277,10 +290,9 @@
       answer: iAmPlaying
         ? (mine.hasAnswer ? 'Schaetzung abgegeben. Sobald alle fertig sind, beginnt die Bietrunde.'
           : 'Tippe deine Zahl ein - wer naeher dran ist, nimmt am Ende den Pot.')
-        : 'Du leitest die Runde - die Schaetzungen der Spieler siehst nur du.',
-      bet: iAmPlaying
-        ? 'Jetzt wird geboten: Small Blind und Big Blind sind gesetzt.'
-        : 'Jetzt wird geboten - du siehst zu.',
+        : (isGm ? 'Die Schaetzungen der Spieler siehst nur du - sie stehen unter ihren Bildern.'
+          : 'Warte, bis der Gamemaster die Runde startet.'),
+      bet: iAmPlaying ? 'Jetzt wird geboten.' : 'Jetzt wird geboten - du siehst zu.',
       showdown: 'Aufdecken: wer am naechsten dran war, gewinnt den Pot.',
       result: 'Runde beendet - der Gamemaster startet die naechste.',
     })[state.phase] || '';
@@ -344,20 +356,26 @@
 
   function renderGm(isGm) {
     const panel = $('gm-panel');
-    const answers = $('gm-answers-view');
     panel.classList.toggle('hidden', !isGm);
-
-    if (!isGm) { answers.classList.add('hidden'); return; }
+    if (!isGm) return;
 
     $('gm-start').disabled = !(state.phase === 'lobby' || state.phase === 'result');
-    $('gm-close-bet').disabled = state.phase !== 'bet';
     $('gm-end-questions').disabled = state.phase !== 'answer';
+    $('gm-close-bet').disabled = state.phase !== 'bet';
     $('gm-next').disabled = state.phase !== 'result';
     $('gm-blinds').textContent =
       `Startgeld ${fmt(state.startMoney)} · Small Blind ${fmt(state.smallBlind)} · ` +
       `Big Blind ${fmt(state.bigBlind)} · ` +
       `${state.players.filter((p) => p.id !== state.gmId).length} Spieler am Tisch · ` +
       'der Gamemaster spielt nicht mit';
+
+    // Antwort-Übersicht nur fuer den Gamemaster
+    if (gmAnswers && state.phase !== 'lobby') {
+      $('gm-answers-view').classList.remove('hidden');
+      renderGmAnswers(gmAnswers);
+    } else {
+      $('gm-answers-view').classList.add('hidden');
+    }
   }
 
   function renderGmAnswers(data) {
@@ -416,45 +434,40 @@
 
   function renderIdentity(isGm, mine) {
     const gm = state.players.find((p) => p.id === state.gmId);
-
     $('gm-slot').classList.toggle('hidden', !isGm);
     $('my-slot').classList.toggle('hidden', isGm);
-    $('my-role-text').textContent = 'Spieler';
 
     if (gm) {
       $('gm-name').textContent = gm.name;
       paint($('gm-image'), gm);
     }
-    const holder = $('my-slot').classList.contains('hidden') ? $('gm-image') : $('my-image');
     if (mine) {
       $('my-name').textContent = mine.name;
-      paint(holder, mine);
+      paint($('my-image'), mine);
       $('image-remove').disabled = !mine.image;
     }
   }
 
   function paint(box, player) {
     if (!box) return;
-    box.innerHTML = player.image
-      ? `<img src="${player.image}" alt="" />`
-      : letterOf(player.name);
+    box.innerHTML = player.image ? `<img src="${player.image}" alt="" />` : letterOf(player.name);
   }
 
-  $('image-input').addEventListener('change', (e) => uploadImage(e, socket));
-  $('gm-image-input').addEventListener('change', (e) => uploadImage(e, socket));
+  $('image-input').addEventListener('change', uploadImage);
+  $('gm-image-input').addEventListener('change', uploadImage);
 
-  function uploadImage(e, sock) {
+  function uploadImage(e) {
     const file = e.target.files && e.target.files[0];
     if (!file) return;
-    if (file.size > 900 * 1024) {
-      toast('Das Bild ist zu gross. Bitte eines unter 900 KB waehlen.');
+    if (file.size > 6 * 1024 * 1024) {
+      toast('Das Bild ist zu gross. Bitte eines unter 6 MB waehlen.');
       e.target.value = '';
       return;
     }
     const reader = new FileReader();
     reader.onload = () => {
       shrink(reader.result, (small) => {
-        sock.emit('image', { dataUrl: small });
+        socket.emit('image', { dataUrl: small });
         toast('Bild hochgeladen.', false);
       });
     };
@@ -463,11 +476,11 @@
     e.target.value = '';
   }
 
-  /** Verkleinert das Bild auf 480 px Breite, damit es schnell ueberall ankommt. */
+  /** Verkleinert das Bild, damit es schnell ueberall ankommt. */
   function shrink(dataUrl, done) {
     const img = new Image();
     img.onload = () => {
-      const max = 480;
+      const max = 420;
       const scale = Math.min(1, max / Math.max(img.width, img.height));
       const w = Math.max(1, Math.round(img.width * scale));
       const h = Math.max(1, Math.round(img.height * scale));
@@ -475,8 +488,8 @@
       canvas.width = w;
       canvas.height = h;
       canvas.getContext('2d').drawImage(img, 0, 0, w, h);
-      let out = canvas.toDataURL('image/jpeg', 0.82);
-      if (out.length > 380 * 1024) out = canvas.toDataURL('image/jpeg', 0.6);
+      let out = canvas.toDataURL('image/jpeg', 0.8);
+      if (out.length > 300 * 1024) out = canvas.toDataURL('image/jpeg', 0.6);
       done(out);
     };
     img.onerror = () => done(dataUrl);
