@@ -277,8 +277,14 @@ class Room {
 
   /* ------------------------- Spielerauswahl ----------------------- */
 
+  /** Alle, die am Tisch sitzen und spielen - ohne den Gamemaster. */
   seated() {
-    return [...this.players.values()];
+    return [...this.players.values()].filter((p) => p.id !== this.gmId);
+  }
+
+  /** Gamemaster, falls er noch im Raum ist. */
+  gm() {
+    return this.gmId ? this.players.get(this.gmId) || null : null;
   }
 
   inHand() {
@@ -332,6 +338,10 @@ class Room {
       p.lastAction = null;
     }
 
+    if (this.seated().length === 0) {
+      this.phase = 'lobby';
+      throw new Error('Es ist noch kein Spieler am Tisch.');
+    }
     this.phase = 'bet';
     this.payBlinds();
     this.say(`Runde ${this.roundNo}: ${this.question.text}`);
@@ -346,16 +356,10 @@ class Room {
     this.bbId = null;
     if (list.length === 0) { this.dealerId = null; return; }
 
-    // Der Gamemaster ist der Dealer, solange er selbst mitspielt.
-    const gm = list.find((p) => p.id === this.gmId);
-    if (gm) {
-      this.dealerId = gm.id;
-    } else {
-      // Ohne Gamemaster am Tisch rotiert der Button weiter.
-      let dealerIndex = this.dealerId ? list.findIndex((p) => p.id === this.dealerId) : -1;
-      this.dealerId = list[(dealerIndex + 1) % list.length].id;
-    }
-    const dealerIndex = list.findIndex((p) => p.id === this.dealerId);
+    // Der Button wandert jede Runde einen Platz weiter.
+    const previous = this.dealerId ? list.findIndex((p) => p.id === this.dealerId) : -1;
+    const dealerIndex = (previous + 1) % list.length;
+    this.dealerId = list[dealerIndex].id;
 
     if (list.length < 2) {
       // Alleinspieler: ein Blindsatz genuegt.
