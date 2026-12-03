@@ -155,10 +155,14 @@
             <span>Small Blind</span>
             <input id="gm-smallblind" type="number" min="1" step="5" value="25" />
           </label>
-          <label class="field field--inline">
-            <span>Startgeld</span>
-            <input id="gm-startmoney" type="number" min="1" step="50" value="1000" />
-          </label>
+        </div>
+
+        <!-- Startgeld einmal vor dem Spiel -->
+        <div class="gm-startmoney">
+          <span class="hud__label">Startgeld fuer alle Spieler</span>
+          <input id="gm-startmoney" type="number" min="1" step="50" value="1000" />
+          <button id="gm-setmoney" class="btn btn--sm btn--primary">Fuer alle setzen</button>
+          <span class="hint hint--inline">Nur vor der ersten Runde. Danach einzelne Spieler unten anpassen.</span>
         </div>
         <div class="gm-panel__row">
           <button id="gm-loaddeck" class="btn btn--sm">Beispielfrage</button>
@@ -168,6 +172,12 @@
           <button id="gm-next" class="btn btn--sm">Naechste Runde</button>
         </div>
         <p id="gm-blinds" class="hint"></p>
+
+        <!-- Geld der Spieler einzeln korrigieren -->
+        <div class="gm-panel__row">
+          <span class="hint hint--inline">Geld anpassen, falls etwas schiefgelaufen ist:</span>
+        </div>
+        <div id="gm-money-list" class="money-list"></div>
       </div>
 
       <!-- Gamemaster: Schaetzungen -->
@@ -181,36 +191,31 @@
     <div id="seats-right" class="seat-column"></div>
   </main>
 
-  <!-- Gamemaster-Leiste am unteren Rand -->
+  <!-- Unterer Rand: Gamemaster-Bild in der Mitte, je nach Rolle die eigene Karte -->
   <footer class="gm-bar">
-    <div id="gm-slot" class="gm-slot hidden">
-      <div class="gm-slot__img" id="gm-image"></div>
+    <div class="gm-bar__side" id="my-slot">
+      <div class="gm-slot__img" id="my-image"></div>
       <div class="gm-slot__info">
-        <span class="hud__label">Gamemaster</span>
-        <strong id="gm-name">-</strong>
-        <span class="hint" id="gm-visions">hat alle Schaetzungen im Blick</span>
-      </div>
-      <label class="btn btn--sm file-btn">
-        Dein Bild
-        <input id="gm-image-input" type="file" accept="image/*" hidden />
-      </label>
-    </div>
-
-    <div id="my-slot" class="me-slot hidden">
-      <div class="me-slot__img" id="my-image"></div>
-      <div class="me-slot__info">
         <span class="hud__label">Du</span>
         <strong id="my-name">-</strong>
         <span class="hint" id="my-role-text">Spieler</span>
       </div>
-      <label class="btn btn--sm file-btn">
-        Dein Bild
-        <input id="image-input" type="file" accept="image/*" hidden />
-      </label>
+      <label class="btn btn--sm file-btn" for="image-input">Bild hinzufuegen</label>
+      <input id="image-input" class="file-input" type="file" accept="image/*" />
       <button id="image-remove" class="btn btn--sm btn--ghost">Bild weg</button>
     </div>
 
-    <div class="gm-bar__right">
+    <div id="gm-center" class="gm-center">
+      <div class="gm-center__img" id="gm-image"></div>
+      <div class="gm-center__info">
+        <span class="hud__label">Gamemaster</span>
+        <strong id="gm-name">-</strong>
+      </div>
+      <label id="gm-upload" class="btn btn--sm file-btn" for="gm-image-input">Bild hinzufuegen</label>
+      <input id="gm-image-input" class="file-input" type="file" accept="image/*" />
+    </div>
+
+    <div class="gm-bar__side gm-bar__side--right">
       <ul id="log-list" class="log-list"></ul>
     </div>
   </footer>
